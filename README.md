@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Title%20ID-PSVHAWX01-ff69b4.svg?style=flat-square" alt="Title ID" />
   <img src="https://img.shields.io/badge/Engine-Irrlicht%20%2B%20gameswf-brightgreen.svg?style=flat-square" alt="Engine" />
   <img src="https://img.shields.io/badge/Renderer-vitaGL%20%28GLES%201.1%29-orange.svg?style=flat-square" alt="Renderer" />
-  <img src="https://img.shields.io/badge/Status-WIP%20%28v1.0%20preview%29-red.svg?style=flat-square" alt="Status" />
+  <img src="https://img.shields.io/badge/Status-PLAYABLE%20%28v1.1%29-brightgreen.svg?style=flat-square" alt="Status" />
 </p>
 
 <p align="center">
@@ -36,23 +36,24 @@ An unofficial, native **iOS-to-PS Vita wrapper port** of *Tom Clancy's H.A.W.X* 
 
 ## 🎮 Status & Playability
 
-**Status: WIP (v1.0 preview)** — on physical PlayStation Vita hardware the game boots, loads its data, reaches
-the title screen and the Flash (gameswf) menus, and creates a pilot profile. Missions have not been played on
-console yet. Release notes: [`RELEASE.md`](RELEASE.md).
+**Status: PLAYABLE (v1.1)** — on physical PlayStation Vita hardware the game boots, loads its data, reaches
+the title screen and the Flash (gameswf) menus, creates a pilot profile and flies in-game (tutorial/mission
+action running on console). Release notes: [`RELEASE.md`](RELEASE.md).
 
 - [x] **Mach-O loader**: loads the armv6 executable at a fixed base (`MACHO_SLIDE = 0x98000000`), applies **77,629** rebase words, resolves **8,267** import slots (0 unimplemented imports), runs the **191** global constructors and enters `UIApplicationMain`. *Verified on console.*
-- [x] **Graphics**: GLES 1.x → **vitaGL** (`SOFTFP_ABI=1`). The game runs as a 480×320 landscape iPhone and is shown on the 960×544 screen at **816×544 with side bars** (aspect kept). Title screen and menus render correctly. *Verified on console.*
+- [x] **Graphics**: GLES 1.x → **vitaGL** (`SOFTFP_ABI=1`). The game runs as a 480×320 landscape iPhone and is shown on the 960×544 screen at **816×544 with side bars** (aspect kept, or full-screen from the extras menu). Title screen, menus and gameplay render correctly. *Verified on console.*
 - [x] **Touch**: the front touchscreen acts as the iPhone screen, with real per-view hit-testing. *Verified on console.*
 - [x] **Text input**: the profile name is typed with the Vita on-screen keyboard (`sceImeDialog`). *Verified on console.*
 - [x] **Saves**: iOS `Documents/` is redirected to `ux0:data/hawx/Documents/` (`Settings`, `Profiles`). *Verified on console.*
+- [x] **Extras menu** (Select + Start, `vita_extras_menu`): button remapping, on-screen-controls visibility, screen size/filter, MSAA, FPS counter/limit, stick deadzone, gyro aim and rotation, saved to `options.txt`/`controls.txt`. *Verified on console.*
+- [x] **Native flight controls**: physical buttons are injected straight into the game's `GamePad` (`patch.c`, `PORT_NATIVE_CONTROLS`) instead of emulated touches; L+R hides the virtual HUD controls natively. *Verified on console.*
 - [x] **Tilt controls**: the left stick simulates the iPhone accelerometer (the plane is flown by tilting).
 - [ ] **Audio**: OpenAL sound effects and Ogg music are wired up, but not confirmed on console yet.
-- [ ] **In-game (missions)**: not reached on console yet.
 - [ ] **Trophies**: not implemented.
 
-### 🔧 Known Issues in the Preview
+### 🔧 Known Issues in v1.1
 
-See [Known Issues](#-known-issues). The menu "next" button fix is included in this build but not yet verified on console.
+See [Known Issues](#-known-issues).
 
 ---
 
@@ -60,18 +61,18 @@ See [Known Issues](#-known-issues). The menu "next" button fix is included in th
 
 | Feature | Status | Notes |
 | :--- | :---: | :--- |
-| Boots to gameplay | 🟡 | Boots, title screen, menus and profile creation verified; missions not reached |
+| Boots to gameplay | ✅ | Boots, title screen, menus, profile creation and in-game flight verified on console |
 | Graphics / renderer | ✅ | vitaGL, GLES 1.x; 480×320 game shown at 816×544 with side bars (see Options) |
 | Audio & music | 🧪 | OpenAL sound effects and Ogg music wired up; not confirmed on console |
 | Video / cutscenes | ➖ | Not documented in this port |
-| Physical buttons | 🧪 | Mapped to fixed touch points via `controls.txt`; not tested in flight |
-| Analog sticks / camera | 🧪 | Left stick tilts the plane (simulated accelerometer); not tested in flight |
+| Physical buttons | ✅ | Injected into the game's native `GamePad` (cannon/missile/weapon/target/afterburner/airbrake); remappable in the extras menu |
+| Analog sticks / camera | ✅ | Left stick tilts the plane (simulated accelerometer), D-pad rolls/pitches, right stick rolls; optional gyro aim |
 | Touch screen | ✅ | Front touchscreen acts as the iPhone screen; menus and HUD |
-| Button remapping / port menu | 🧪 | Select + Start options menu (remapping, screen, filter, MSAA, FPS, rotation); not tested on console |
+| Button remapping / port menu | ✅ | Select + Start extras menu (remapping, screen, filter, MSAA, FPS, deadzone, gyro, rotation) |
 | Save data | ✅ | `Documents/` redirected to `ux0:data/hawx/Documents/`; verified on console |
 | Native trophies | ➖ | Not implemented |
 | Languages | ➖ | Not documented in this port |
-| Performance | 🧪 | FPS counter and FPS limit options available; no current measurement recorded |
+| Performance | ✅ | 60 Hz game-timer unlock, triple buffering, O(1) VBO cache and buffered logging (loading screens); FPS counter/limit in the menu |
 | Online / IAP / ads | ➖ | Gameloft online services and Game Center are not available |
 | PS TV | 🧪 | Listed in the platform badge; no separate PS TV test recorded |
 
@@ -81,21 +82,25 @@ Legend: `✅ Working (verified on console) · 🧪 Implemented, not yet verified
 
 ## 🎯 Controls
 
-Physical buttons are translated into touches at fixed points of the screen. The points are set in `ux0:data/hawx/controls.txt` (coordinates on the 480×320 game screen, up to 6 lines, editable without recompiling). Without that file only touch and the left stick work.
+In flight, physical buttons are injected directly into the game's native `GamePad` (`patch.c`) — no emulated touches, so weapons fire on the same frame. The six actions and their buttons live in `ux0:data/hawx/controls.txt` (up to 6 lines, `BUTTON X Y ACTION`, editable without recompiling or from the extras menu) and can be remapped there. Menus still use the real touchscreen (plus X/Start shortcuts). Without `controls.txt` only touch and the left stick work.
 
 | Input | Action | Status |
 | :---: | :--- | :---: |
 | **Front Touchscreen** | iPhone touch screen (menus, HUD) | ✅ Working |
-| **Left Stick** | Tilt (simulated accelerometer: roll / pitch) | 🧪 Not tested in flight |
-| **Cross (✖)** | Touch at 430,270 (example `controls.txt`) | 🧪 Not tested in flight |
-| **Circle (●)** | Touch at 50,270 (example `controls.txt`) | 🧪 Not tested in flight |
-| **Square (◼)** | Touch at 430,50 (example `controls.txt`) | 🧪 Not tested in flight |
-| **Start** | Touch at 240,160 (example `controls.txt`) | 🧪 Not tested in flight |
-| **Select + Start** | Options menu: remap buttons, on-screen controls, screen size, filter, MSAA, FPS counter/limit, rotation (saved to `options.txt` / `controls.txt`) | 🧪 Not tested on console |
-| **L + R** | Show/hide the game's on-screen touch controls (they keep working) | 🧪 Not tested on console |
+| **Left Stick** | Tilt (simulated accelerometer: roll / pitch) | ✅ Working |
+| **D-pad** | Up = flares/pitch, Left/Right = roll | ✅ Working |
+| **Right Stick** | Roll left/right | ✅ Working |
+| **Cross (✖)** | Cannon | ✅ Working |
+| **Circle (●)** | Missile | ✅ Working |
+| **Square (◼)** | Switch weapon | ✅ Working |
+| **Triangle (▲)** | Target | ✅ Working |
+| **R Trigger** | Afterburner | ✅ Working |
+| **L Trigger** | Airbrake | ✅ Working |
+| **Select + Start** | Extras menu: remap buttons, on-screen controls, screen size, filter, MSAA, FPS counter/limit, deadzone, gyro aim, rotation (saved to `options.txt` / `controls.txt`) | ✅ Working |
+| **L + R** | Show/hide the game's on-screen touch controls (they keep working) | ✅ Working |
 
 > [!TIP]
-> An example mapping is in [`tools/controls.example.txt`](tools/controls.example.txt). Each line is `BUTTON X Y`.
+> An example mapping is in [`tools/controls.example.txt`](tools/controls.example.txt). Each line is `BUTTON X Y ACTION`.
 
 ### Port options (Select + Start)
 
@@ -109,7 +114,9 @@ Hold **Select + Start** in game to open the options menu. The game stays paused 
 | Screen filter | BILINEAR (SMOOTH) / SHARP BILINEAR | Default: sharp. The `pixel` filter exists in the code but is only offered when the port is built with `PORT_2D`, which this port is not. |
 | Anti-aliasing (MSAA) | OFF / 2X / 4X | Applies after restarting the game. |
 | FPS counter | OFF / ON | Top-left corner of the screen. |
-| FPS limit | OFF (GAME) / 30 FPS | |
+| FPS limit | UNLIMITED / 30 FPS / 60 FPS | The game's timer is unlocked to 60 Hz in `patch.c`. |
+| Stick deadzone | 0.10 – 0.45 | Left-stick tilt dead zone. |
+| Gyro aim | OFF / ON (+ sensitivity, activation, invert Y) | Motion-sensor tilt added to the left stick (menus and in flight). |
 | Rotation | NONE / LANDSCAPE RIGHT / LANDSCAPE LEFT | Default: landscape right. |
 
 ---
@@ -157,14 +164,13 @@ ux0:data/hawx/
 
 ### ⚙️ Options
 
-Options are saved to `ux0:data/hawx/options.txt` by the Select + Start menu (the button bindings go to `controls.txt`). The file can be edited by hand: `filter=bilinear|sharp`, `msaa=0|2|4`, `stretch=0|1` (1 = full screen), `show_fps=0|1`, `fps_cap=0|30`, `hud_hidden=0|1`, `rotation=0|1|2`.
+Options are saved to `ux0:data/hawx/options.txt` by the Select + Start extras menu (`vita_extras_menu` format: `fps_limit=0|1|2` for unlimited/30/60, `fps_counter`, `msaa`, `aspect_original`, `filter_nearest`, `stick_deadzone`, `gyro_aim`, `vbuttons` visibility, …) and the button bindings to `controls.txt`. Both files can be edited by hand over FTP and take effect on the next launch (MSAA and rotation apply on restart).
 
 ---
 
 ## 🐛 Known Issues
 
-- **Early build**: only boot, title screen, menus and profile creation have been tested on hardware.
-- **Menu "next" button**: in the last console run the button highlighted but did not act after creating a profile. A fix (release keeps the last touch point, like iOS) is included in this build but is not verified on console yet.
+- **Audio not confirmed**: boot, menus and in-game flight are verified on hardware, but OpenAL effects/music have not been confirmed on console yet.
 - **OpenAL log warning**: the log shows `Error creating device/context` even though `alcOpenDevice` returns a device.
 - **Side bars**: the picture is not stretched to 16:9.
 - **Online features disabled**: Gameloft online services and Game Center are not available.
@@ -179,6 +185,7 @@ Options are saved to `ux0:data/hawx/options.txt` by the Select + Start menu (the
 - [VitaSDK](https://vitasdk.org/) (`$VITASDK`, softfp) with `vitaGL` (vendored), `vitashark`, `openal-soft`, `libvorbis`/`libogg`, `freetype`, `libpng`, `zlib`, `bzip2` and `mathneon`.
 - CMake 3.14+, Python 3 (for the tools).
 - The decrypted `Hawx.app` folder, linked as `game_app` in the repo root (never committed).
+- The shared extras-menu library **menu-extras-vita** checked out next to this repo at `/Volumes/TOSHIBA EXT/PSVITA Develop/menu-extras-vita` (path hard-coded in `CMakeLists.txt`, like the other ports of the family).
 
 ### Compilation Commands
 
@@ -217,7 +224,7 @@ Both are generated from your own executable with `python3 -I tools/ios_prep.py u
 
 ## 📁 Project Structure
 
-- `source/`: Mach-O loader, Objective-C/UIKit runtime, vitaGL renderer, OpenAL/AudioQueue audio layer and touch/button input.
+- `source/`: Mach-O loader, Objective-C/UIKit runtime, vitaGL renderer, OpenAL/AudioQueue audio layer, touch/button input, native `GamePad` flight controls (`patch.c`) and the extras-menu glue (`options.c`, on top of the shared `vita_extras_menu` library).
 - `tools/`: `stage_data.sh`, `ios_prep.py` (rebase and binds tables), `deploy_data.py` (FTP upload / log fetch), `annotate.py`, `controls.example.txt`.
 - `vendor/vitaGL/`: vitaGL built from source.
 - `extras/livearea/`: LiveArea assets (`icon0.png`, `bg0.png`, `pic0.png`, `startup.png`, `template.xml`).
@@ -269,4 +276,4 @@ This project is **free** and will stay free. If you enjoy it, a tip from **$1** 
 
 ## 📄 License
 
-No `LICENSE` file is present in this repository. <!-- TODO: add the license under which this port is distributed, or confirm none. -->
+This port is distributed under the **MIT License** — see [`LICENSE`](LICENSE). The original game and its assets remain property of their respective owners (see Disclaimer).

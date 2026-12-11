@@ -17,6 +17,8 @@ rebase.bin
 # Assets del juego montados para pruebas
 ux0_data/
 assets/
+screenshots/
+.agents/
 
 # Build artifacts
 /build/

@@ -125,3 +125,16 @@ Un revisor aparte leyó asm.S/objc.c/macho.c. Se corrigió:
 - Causa: `input.c` suelta el dedo con (-1,-1) y `ui_touch_event` lo copiaba a `locationInView:`; el reproductor
   SWF (`touchesChanged` → 0x774f50) veía el "up" fuera del botón → sin click.
 - Fix (`uikit.c` ui_touch_event): en ended sin coordenadas se conserva el último punto, como iOS.
+
+### v1.1 — menú extras, controles nativos y optimización de cargas
+- Menú extras compartido (`vita_extras_menu`, SELECT+START) integrado vía `source/options.c`:
+  remapeo de botones, HUD L+R, pantalla/filtro/MSAA, FPS, deadzone, gyro y rotación en
+  `options.txt`/`controls.txt`. Verificado en consola: `hawx_021.log` registra «menú de opciones
+  abierto» con la partida corriendo.
+- Controles en vuelo: `patch.c` inyecta los botones físicos en el `GamePad` nativo del juego
+  (hook en `Controls::Update`) en vez de toques emulados; `HUDBase::Update` oculta los controles
+  virtuales de gameswf con L+R sin filtrar draws; timer del juego desbloqueado a 60 Hz.
+  La corrida 21 llega a la acción in-game (tutorial: tracking de acciones 0 y 1).
+- Cargas: `log.c` pasa a buffer de 16 KiB con colapso de repeticiones en RAM (miles de líneas
+  «can't find target» por carga cortaban el hilo), copias VBO O(1) en `gles.c` y triple buffer.
+- Versión `01.10` (tag `v1.1.0`), `LICENSE` MIT agregada.
