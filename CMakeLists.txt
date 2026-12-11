@@ -13,7 +13,7 @@ include("${VITASDK}/share/vita.cmake" REQUIRED)
 set(VITA_APP_NAME "Tom Clancy's H.A.W.X")
 set(VITA_TITLEID "PSVHAWX01")
 set(VITA_VPKNAME "hawx")
-set(VITA_VERSION "01.00")
+set(VITA_VERSION "01.10")
 set(VITA_MKSFOEX_FLAGS "-d ATTRIBUTE2=12")
 
 if (CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -44,6 +44,8 @@ include_directories(
   $ENV{VITASDK}/arm-vita-eabi/include/freetype2
 )
 
+add_subdirectory("/Volumes/TOSHIBA EXT/PSVITA Develop/menu-extras-vita" vita_extras_menu)
+
 # -ffixed-r9: Darwin usa r9 como temporal sin guardarlo; nuestro código no debe tocarlo.
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wl,-q -O2 -g -ffixed-r9 -mfloat-abi=softfp -DSKIP_SPLASHSCREEN -Wall -Wno-unused-function -Wno-pointer-sign -D_GNU_SOURCE")
 set(CMAKE_ASM_FLAGS "${CMAKE_ASM_FLAGS} -ffixed-r9 -mfloat-abi=softfp")
@@ -60,6 +62,8 @@ add_executable(${CMAKE_PROJECT_NAME}
   source/foundation.c
   source/uikit.c
   source/gles.c
+  source/options.c
+  source/font8x8.c
   source/vitagl_no_splash.c
   source/openal.c
   source/audio.c
@@ -71,6 +75,7 @@ add_executable(${CMAKE_PROJECT_NAME}
 )
 
 target_link_libraries(${CMAKE_PROJECT_NAME}
+  vita_extras_menu
   -Wl,--whole-archive pthread -Wl,--no-whole-archive
   vitaGL_vendored_lib
   vitashark
@@ -93,6 +98,7 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
   SceAppMgr_stub
   SceCtrl_stub
   SceTouch_stub
+  SceMotion_stub
   SceDisplay_stub
   SceSysmodule_stub
   ScePower_stub

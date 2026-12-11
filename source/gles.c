@@ -19,6 +19,7 @@
 #include "hle.h"
 #include "imports.h"
 #include "log.h"
+#include "options.h"
 
 #define SCR_W 960
 #define SCR_H 544
@@ -46,49 +47,66 @@ typedef struct {
 } array_ptr;
 enum { A_VTX, A_NRM, A_COL, A_TC0, A_TC1, A_N };
 static array_ptr arr[A_N];
-static int client_unit;
-static GLint env_mode = GL_MODULATE;
+static int client_unit, active_unit;
+static GLint env_mode[2] = {GL_MODULATE, GL_MODULATE};
 static GLfixed color[4] = {0x10000, 0x10000, 0x10000, 0x10000};
 static GLuint bound_array_buffer, bound_element_buffer;
 
 // Copias en CPU de los VBO (para convertir GL_FIXED y para índices en glDrawElements).
+// Acceso O(1) cuando id < MAX_VBO (caso normal en vitaGL).
 #define MAX_VBO 4096
+#define MAX_VBO_OVF 256
 static struct {
     GLuint id;
     void *data;
     int size;
-} vbo_copy[MAX_VBO];
+} vbo_copy[MAX_VBO], vbo_ovf[MAX_VBO_OVF];
 static void *vbo_data(GLuint id) {
-    for (int i = 0; i < MAX_VBO; i++)
-        if (vbo_copy[i].id == id)
-            return vbo_copy[i].data;
+    if (!id)
+        return NULL;
+    if (id < MAX_VBO)
+        return vbo_copy[id].id == id ? vbo_copy[id].data : NULL;
+    for (int i = 0; i < MAX_VBO_OVF; i++)
+        if (vbo_ovf[i].id == id)
+            return vbo_ovf[i].data;
     return NULL;
 }
 static void g_glBufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage) {
     GLuint id = target == GL_ARRAY_BUFFER ? bound_array_buffer : bound_element_buffer;
-    int free_slot = -1;
-    for (int i = 0; i < MAX_VBO; i++) {
-        if (vbo_copy[i].id == id) {
-            free_slot = i;
-            break;
+    if (id) {
+        if (id < MAX_VBO) {
+            vbo_copy[id].id = id;
+            vbo_copy[id].data = realloc(vbo_copy[id].data, size);
+            vbo_copy[id].size = size;
+            if (data)
+                memcpy(vbo_copy[id].data, data, size);
+        } else {
+            int free_slot = -1;
+            for (int i = 0; i < MAX_VBO_OVF; i++) {
+                if (vbo_ovf[i].id == id) { free_slot = i; break; }
+                if (free_slot < 0 && !vbo_ovf[i].id) free_slot = i;
+            }
+            if (free_slot >= 0) {
+                vbo_ovf[free_slot].id = id;
+                vbo_ovf[free_slot].data = realloc(vbo_ovf[free_slot].data, size);
+                vbo_ovf[free_slot].size = size;
+                if (data)
+                    memcpy(vbo_ovf[free_slot].data, data, size);
+            }
         }
-        if (free_slot < 0 && !vbo_copy[i].id)
-            free_slot = i;
-    }
-    if (free_slot >= 0 && id) {
-        vbo_copy[free_slot].id = id;
-        vbo_copy[free_slot].data = realloc(vbo_copy[free_slot].data, size);
-        vbo_copy[free_slot].size = size;
-        if (data)
-            memcpy(vbo_copy[free_slot].data, data, size);
     }
     glBufferData(target, size, data, usage);
 }
 static void g_glBufferSubData(GLenum target, GLintptr off, GLsizeiptr size, const void *data) {
     GLuint id = target == GL_ARRAY_BUFFER ? bound_array_buffer : bound_element_buffer;
-    for (int i = 0; i < MAX_VBO; i++)
-        if (vbo_copy[i].id == id && off + size <= vbo_copy[i].size)
-            memcpy((uint8_t *)vbo_copy[i].data + off, data, size);
+    if (id && id < MAX_VBO) {
+        if (vbo_copy[id].id == id && off + size <= vbo_copy[id].size)
+            memcpy((uint8_t *)vbo_copy[id].data + off, data, size);
+    } else if (id) {
+        for (int i = 0; i < MAX_VBO_OVF; i++)
+            if (vbo_ovf[i].id == id && off + size <= vbo_ovf[i].size)
+                memcpy((uint8_t *)vbo_ovf[i].data + off, data, size);
+    }
     glBufferSubData(target, off, size, data);
 }
 static void g_glBindBuffer(GLenum target, GLuint id) {
@@ -99,13 +117,23 @@ static void g_glBindBuffer(GLenum target, GLuint id) {
     glBindBuffer(target, id);
 }
 static void g_glDeleteBuffers(GLsizei n, const GLuint *ids) {
-    for (int k = 0; k < n; k++)
-        for (int i = 0; i < MAX_VBO; i++)
-            if (vbo_copy[i].id == ids[k]) {
-                free(vbo_copy[i].data);
-                vbo_copy[i].data = NULL;
-                vbo_copy[i].id = 0;
+    for (int k = 0; k < n; k++) {
+        GLuint id = ids[k];
+        if (id && id < MAX_VBO) {
+            if (vbo_copy[id].id == id) {
+                free(vbo_copy[id].data);
+                vbo_copy[id].data = NULL;
+                vbo_copy[id].id = 0;
             }
+        } else if (id) {
+            for (int i = 0; i < MAX_VBO_OVF; i++)
+                if (vbo_ovf[i].id == id) {
+                    free(vbo_ovf[i].data);
+                    vbo_ovf[i].data = NULL;
+                    vbo_ovf[i].id = 0;
+                }
+        }
+    }
     glDeleteBuffers(n, ids);
 }
 
@@ -204,17 +232,37 @@ uint32_t gles_get_draw_calls(void) { return draw_calls; }
 
 static int skin(int n);
 static void unskin(void);
+// Controles táctiles ocultos con L+R (options.c decide con el rectángulo en pantalla del dibujo).
+static int hud_filter(GLenum mode, const void *idx, GLenum itype, int first, int count, const uint16_t **out) {
+    const array_ptr *a = &arr[A_VTX];
+    if (!opt_hud_hidden || !a->size)
+        return -1;
+    const uint8_t *v = a->vbo ? vbo_data(a->vbo) : a->ptr; // sin copia del VBO: NULL (solo cuenta si el frame tiene 3D)
+    if (v && a->vbo)
+        v += (uintptr_t)a->ptr;
+    if (idx && bound_element_buffer) {
+        const uint8_t *e = vbo_data(bound_element_buffer);
+        idx = e ? e + (uintptr_t)idx : NULL;
+        if (!e)
+            v = NULL;
+    }
+    return options_hud_filter(mode, v, a->type, a->size, a->stride, idx, itype, first, count, out);
+}
 static void g_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
     draw_calls++;
+    const uint16_t *hud_i;
+    int hud_n = hud_filter(mode, NULL, 0, first, count, &hud_i);
     convert_fixed(first + count);
     int skinned = skin(first + count);
-    glDrawArrays(mode, first, count);
+    (hud_n > 0 ? options_hud_draw(hud_i, hud_n) : hud_n == 0 ? (options_hud_mask(1), glDrawArrays(mode, first, count), options_hud_mask(0)) : glDrawArrays(mode, first, count));
     if (skinned)
         unskin();
 }
 
 static void g_glDrawElements(GLenum mode, GLsizei count, GLenum type, const void *idx) {
     draw_calls++;
+    const uint16_t *hud_i;
+    int hud_n = hud_filter(mode, idx, type, 0, count, &hud_i);
     extern int palette_active(void);
     int need_fixed = palette_active();
     for (int k = 0; k < A_N; k++)
@@ -230,7 +278,7 @@ static void g_glDrawElements(GLenum mode, GLsizei count, GLenum type, const void
         convert_fixed(maxi + 1);
     }
     int skinned = skin(maxi + 1);
-    glDrawElements(mode, count, type, idx);
+    (hud_n > 0 ? options_hud_draw(hud_i, hud_n) : hud_n == 0 ? (options_hud_mask(1), glDrawElements(mode, count, type, idx), options_hud_mask(0)) : glDrawElements(mode, count, type, idx));
     if (skinned)
         unskin();
 }
@@ -248,9 +296,13 @@ static void g_glColor4f(GLfloat r, GLfloat g, GLfloat b, GLfloat a) {
 static void g_glColor4ub(GLubyte r, GLubyte g, GLubyte b, GLubyte a) {
     g_glColor4f(r / 255.0f, g / 255.0f, b / 255.0f, a / 255.0f);
 }
+static void g_glActiveTexture(GLenum unit) {
+    active_unit = (unit - GL_TEXTURE0) & 1;
+    glActiveTexture(unit);
+}
 static void g_glTexEnvi(GLenum target, GLenum pname, GLint v) {
     if (pname == GL_TEXTURE_ENV_MODE)
-        env_mode = v;
+        env_mode[active_unit] = v;
     glTexEnvi(target, pname, v);
 }
 static void g_glTexEnvf(GLenum target, GLenum pname, GLfloat v) {
@@ -682,29 +734,96 @@ void gles_set_size(int w, int h) {
 }
 
 void gles_init(void) {
-    vglUseTripleBuffering(GL_FALSE);
-    vglInitExtended(0, SCR_W, SCR_H, GLES_POOL_MB * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE);
+    vglUseTripleBuffering(GL_TRUE);
+    options_load(); // MSAA se fija acá (vitaGL lo aplica a la pantalla y a todos los FBO)
+    vglInitExtended(0, SCR_W, SCR_H, GLES_POOL_MB * 1024 * 1024, options_msaa_mode());
     gles_set_size(fb_w, fb_h);
 }
 
 // Rotación del drawable a la pantalla: 0 = sin girar (drawable apaisado o juego vertical
 // centrado), 1 = landscape-right (borde superior del drawable a la izquierda), 2 = landscape-left.
-int port_rotation = PORT_ROTATION; // input.c puede cambiarla (SELECT+START) y la guarda en rotation.txt
+int port_rotation = PORT_ROTATION; // menú de opciones (options.c), guardada en options.txt
 int gles_rotation(void) { return fb_w > fb_h ? 0 : port_rotation; }
 
 // Rectángulo destino en pantalla (para input.c: mismo mapeo inverso).
 void gles_dest_rect(int *x, int *y, int *w, int *h) {
     int rw = gles_rotation() ? fb_h : fb_w, rh = gles_rotation() ? fb_w : fb_h; // tamaño visto apaisado
-#if PORT_STRETCH
-    (void)rw, (void)rh;
-    *x = 0, *y = 0, *w = SCR_W, *h = SCR_H;
-#else
+    if (opt_stretch) { // options.c (PORT_STRETCH = valor por defecto)
+        *x = 0, *y = 0, *w = SCR_W, *h = SCR_H;
+        return;
+    }
     int dw = SCR_H * rw / rh;
     if (dw > SCR_W)
         dw = SCR_W;
     *w = dw, *h = SCR_H;
     *x = (SCR_W - dw) / 2, *y = 0;
-#endif
+}
+
+// ---------------------------------------------------------------- escalado a pantalla (options.c elige el filtro)
+// sharp bilinear: el drawable se agranda x k con vecino más cercano (k = factor entero >= escala) a un FBO
+// intermedio y eso se reduce con bilineal a la pantalla: píxeles nítidos, bordes sin escalones irregulares.
+static GLuint pre_fbo, pre_tex;
+static int pre_w, pre_h;
+static GLint scr_filter = GL_LINEAR;
+
+static void set_filter(GLuint t, GLint f) {
+    glBindTexture(GL_TEXTURE_2D, t);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, f);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, f);
+}
+
+// Dibuja el drawable del juego en la pantalla (estado FFP ya preparado por gles_present).
+static void draw_screen(void) {
+    int dx, dy, dw, dh;
+    gles_dest_rect(&dx, &dy, &dw, &dh);
+    int rh = gles_rotation() ? fb_w : fb_h; // alto visto apaisado
+    int k = opt_filter == FILTER_SHARP ? (dh + rh - 1) / rh : 1;
+    GLuint src = scr_tex;
+    GLint want = opt_filter == FILTER_PIXEL || k > 1 ? GL_NEAREST : GL_LINEAR;
+    if (want != scr_filter)
+        set_filter(scr_tex, want), scr_filter = want;
+    static const float unit[] = {0, 0, 1, 0, 0, 1, 1, 1};
+    if (k > 1) {
+        if (pre_w != fb_w * k || pre_h != fb_h * k) {
+            pre_w = fb_w * k, pre_h = fb_h * k;
+            if (!pre_tex)
+                glGenTextures(1, &pre_tex), glGenFramebuffers(1, &pre_fbo);
+            glBindTexture(GL_TEXTURE_2D, pre_tex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, pre_w, pre_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+            set_filter(pre_tex, GL_LINEAR);
+            glBindFramebuffer(GL_FRAMEBUFFER, pre_fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pre_tex, 0);
+            l_info("sharp bilinear: %dx%d x%d", fb_w, fb_h, k);
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, pre_fbo);
+        glViewport(0, 0, pre_w, pre_h);
+        glMatrixMode(GL_PROJECTION);
+        glLoadIdentity();
+        glOrthof(0, 1, 0, 1, -1, 1); // misma orientación que scr_tex: sirven las UV de rotación de abajo
+        glBindTexture(GL_TEXTURE_2D, scr_tex);
+        glVertexPointer(2, GL_FLOAT, 0, unit);
+        glTexCoordPointer(2, GL_FLOAT, 0, unit);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glLoadIdentity();
+        glOrthof(0, SCR_W, SCR_H, 0, -1, 1);
+        glMatrixMode(GL_MODELVIEW);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, SCR_W, SCR_H);
+        src = pre_tex;
+    }
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    // Esquinas de pantalla (sup-izq, sup-der, inf-izq, inf-der) -> UV del FBO (v = 0 abajo en GL).
+    static const float uv_rot[3][8] = {
+        {0, 1, 1, 1, 0, 0, 1, 0}, // sin girar
+        {1, 1, 1, 0, 0, 1, 0, 0}, // landscape-right (probado en Inotia2)
+        {0, 0, 0, 1, 1, 0, 1, 1}, // landscape-left
+    };
+    const float xy[] = {dx, dy, dx + dw, dy, dx, dy + dh, dx + dw, dy + dh};
+    glBindTexture(GL_TEXTURE_2D, src);
+    glVertexPointer(2, GL_FLOAT, 0, xy);
+    glTexCoordPointer(2, GL_FLOAT, 0, uv_rot[gles_rotation()]);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
 void gles_present(void) {
@@ -752,20 +871,10 @@ void gles_present(void) {
     glMatrixMode(GL_MODELVIEW);
     glPushMatrix();
     glLoadIdentity();
-    glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
-    int dx, dy, dw, dh;
-    gles_dest_rect(&dx, &dy, &dw, &dh);
-    // Esquinas de pantalla (sup-izq, sup-der, inf-izq, inf-der) -> UV del FBO (v = 0 abajo en GL).
-    static const float uv_rot[3][8] = {
-        {0, 1, 1, 1, 0, 0, 1, 0}, // sin girar
-        {1, 1, 1, 0, 0, 1, 0, 0}, // landscape-right (probado en Inotia2)
-        {0, 0, 0, 1, 1, 0, 1, 1}, // landscape-left
-    };
-    const float xy[] = {dx, dy, dx + dw, dy, dx, dy + dh, dx + dw, dy + dh};
-    glVertexPointer(2, GL_FLOAT, 0, xy);
-    glTexCoordPointer(2, GL_FLOAT, 0, uv_rot[gles_rotation()]);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    draw_screen();
+    if (options_pending())
+        options_run(draw_screen);
+    options_frame();
     vglSwapBuffers(ime_active());
 
     glPopMatrix();
@@ -777,7 +886,7 @@ void gles_present(void) {
     bind_fb(cur_fb);
     glViewport(vp[0], vp[1], vp[2], vp[3]);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, env_mode);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, env_mode[0]);
     for (int i = 0; i < NCAPS; i++)
         on[i] ? glEnable(caps[i]) : glDisable(caps[i]);
     if (!va)
@@ -803,7 +912,7 @@ void gles_present(void) {
 // ---------------------------------------------------------------- tabla
 
 const import_entry gles_imports[] = {
-    D(glActiveTexture), D(glAlphaFunc), D(glAlphaFuncx), D(glBindTexture), D(glBlendFunc), D(glClear),
+    F(glActiveTexture, g_glActiveTexture), D(glAlphaFunc), D(glAlphaFuncx), D(glBindTexture), D(glBlendFunc), D(glClear),
     D(glClearColor), D(glClearColorx), D(glClearDepthf), D(glClearDepthx), D(glClearStencil), D(glColorMask),
     D(glCompressedTexImage2D), D(glCopyTexImage2D), D(glCopyTexSubImage2D),
     D(glCullFace), D(glDeleteTextures), D(glDepthFunc), D(glDepthMask), D(glDepthRangef), D(glDepthRangex),

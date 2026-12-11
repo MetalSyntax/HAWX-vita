@@ -28,6 +28,8 @@
 #include "log.h"
 #include "macho.h"
 #include "objc.h"
+#include "options.h"
+#include "vita_menu.h"
 
 typedef struct {
     float x, y;
@@ -429,6 +431,22 @@ static void accel_tick(void) {
     acc_next = now + acc_interval;
     float sx, sy;
     input_stick(&sx, &sy);
+    if (opt_gyro_aim) {
+        SceCtrlData pad;
+        SceTouchData back;
+        sceCtrlPeekBufferPositive(0, &pad, 1);
+        if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &back, 1) < 1)
+            back.reportNum = 0;
+        float gx = 0.0f, gy = 0.0f;
+        if (vita_menu_read_gyro(&pad, &back, &gx, &gy)) {
+            sx += gx * 2.0f;
+            sy += gy * 2.0f;
+            if (sx > 1.0f) sx = 1.0f;
+            if (sx < -1.0f) sx = -1.0f;
+            if (sy > 1.0f) sy = 1.0f;
+            if (sy < -1.0f) sy = -1.0f;
+        }
+    }
     double roll = sx * 0.6, pitch = 0.5 + sy * 0.5; // 0,5 rad = como se sostiene el teléfono
     double gx = sin(roll) * cos(pitch), gy = -cos(roll) * cos(pitch), gz = -sin(pitch);
     ui_accel *a = objc_alloc(c_UIAcceleration);
@@ -479,7 +497,7 @@ static const nmethod uievent_i[] = {
     NM("allTouches", ev_allTouches), NM("touchesForView:", ev_touchesForView), NM("touchesForWindow:", ev_touchesForView),
     NM("timestamp", ev_time), NM("type", ap_zero), {0}};
 
-#define MAX_TOUCH 8
+#define MAX_TOUCH 16
 static ui_touch *live[MAX_TOUCH]; // por id de dedo (input.c)
 static id touch_event;
 

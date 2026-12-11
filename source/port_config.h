@@ -10,3 +10,5 @@
 #define PORT_DEVICE_MACHINE "iPhone2,1" // hw.machine (3GS)
 #define GLES_POOL_MB 24
 #define PORT_ACCEL_FROM_STICK 1        // stick izquierdo = inclinación del teléfono
+#define PORT_NATIVE_HUD_HIDE 1         // patch.c oculta los controles virtuales en gameswf (sin glGetFloatv por draw)
+#define PORT_NATIVE_CONTROLS 1         // patch.c mapea los botones físicos directamente a GamePad

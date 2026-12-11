@@ -378,7 +378,7 @@ static int aq_NewOutput(const asbd *fmt, void *cb, void *ud, void *rl, void *mod
         *out = NULL;
         return -1;
     }
-    q->thread = sceKernelCreateThread("ml_aq", aq_thread, 0x10000100, 0x10000, 0, 0, NULL);
+    q->thread = sceKernelCreateThread("ml_aq", aq_thread, 0x60, 0x10000, 0, 0, NULL);
     sceKernelStartThread(q->thread, sizeof(q), &q);
     l_info("AudioQueue: %.0f Hz, %u canales", fmt->mSampleRate, (unsigned)fmt->mChannelsPerFrame);
     *out = q;
